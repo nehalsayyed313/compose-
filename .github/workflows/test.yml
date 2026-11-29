@@ -5,12 +5,10 @@ on: workflow_dispatch
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
 
     steps:
       - run: |
-           mkdir mapp && cd mapp 
-           gradle init --type kotlin-application --dsl kotlin --test-framework kotlintest --project-name my-app --package com.example.myapp --no-split-project --java-version 21 --no-incubating --use-defaults
-           chmod +x gradlew
-           ./gradlew build
+           winget install -e --id BrechtSanders.WinLibs.POSIX.UCRT
+           g++ --version 
 
