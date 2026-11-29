@@ -9,7 +9,8 @@ jobs:
 
     steps:
       - run: |
-           git clone --depth 1 https://github.com/numpy/numpy.git
-           cd numpy
-           pip install .
+           mkdir mapp && cd mapp 
+           gradle init --type kotlin-application --dsl kotlin --test-framework kotlintest --project-name my-app --package com.example.myapp --no-split-project --java-version 21 --no-incubating --use-defaults
+           chmod +x gradlew
+           ./gradlew build
 
