@@ -9,7 +9,8 @@ jobs:
 
     steps:
       - run: |
-           g++ --version
-           cmake --version 
-           make --version 
-
+           git clone https://github.com/aardappel/goose.git 
+           cd goose
+           cmake -B build
+           cd build
+           make -j 8
