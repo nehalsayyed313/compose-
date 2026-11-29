@@ -9,6 +9,7 @@ jobs:
 
     steps:
       - run: |
-           winget install -e --id BrechtSanders.WinLibs.POSIX.UCRT
-           g++ --version 
+           g++ --version
+           cmake --version 
+           make --version 
 
