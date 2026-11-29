@@ -5,11 +5,12 @@ on: workflow_dispatch
 
 jobs:
   build:
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
 
     steps:
       - run: |
            git clone https://github.com/aardappel/goose.git 
            cd goose
-           cmake -B build -DCMAKE_BUILD_TYPE=Release
-           cmake --build build --config Release --parallel 8
+           cmake -B build -GNinja
+           cd build
+           ninja
