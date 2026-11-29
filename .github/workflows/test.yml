@@ -9,9 +9,7 @@ jobs:
 
     steps:
       - run: |
-           git clone --depth 1 https://github.com/aardappel/goose.git
-           cd goose
-           cmake -B build
-           cd build
-           make -j 8
+           git clone --depth 1 https://github.com/numpy/numpy.git
+           cd numpy
+           pip install .
 
