@@ -11,6 +11,5 @@ jobs:
       - run: |
            git clone https://github.com/aardappel/goose.git 
            cd goose
-           cmake -B build
-           cd build
-           make -j 8
+           cmake -B build -DCMAKE_BUILD_TYPE=Release
+           cmake --build build --config Release --parallel 8
