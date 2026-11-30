@@ -11,5 +11,6 @@ jobs:
 
       - name: Install Rust with Wasm target
         run: |
-          gem install rails
-          rails -v
+          sudo apt update -y
+          sudo apt install fastfetch -y
+          fastfetch
