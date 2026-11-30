@@ -2,16 +2,16 @@ name: Test
 
 on: workflow_dispatch
 
-
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - run: |
-           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
-           cargo new nlnl
-           cd nlnl
-           cargo build --release
-           cargo --version
+      - uses: actions/checkout@v4
 
+      - name: Install Rust with Wasm target
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y -t wasm32-unknown-unknown
+          cargo --version
+          cargo build --target wasm32-unknown-unknown --release
+          
