@@ -9,8 +9,7 @@ jobs:
 
     steps:
       - run: |
-           git clone https://github.com/aardappel/goose.git 
-           cd goose
-           cmake -B build -GNinja
-           cd build
-           ninja
+           pip install --upgrade pip
+           pip install unsloth
+           python -c "import unsloth; print(unsloth.__version__)"
+
