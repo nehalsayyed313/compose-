@@ -9,7 +9,6 @@ jobs:
 
     steps:
       - run: |
-           pip install --upgrade pip
-           pip install unsloth
-           python -c "import unsloth; print(unsloth.__version__)"
+           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -- -y
+           cargo --version
 
