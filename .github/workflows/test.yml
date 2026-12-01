@@ -21,14 +21,31 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Create Flutter App & Configure ML Kit
+      - name: Create Flutter App with 80-Class Object Detection
         run: |
           flutter create obj_detect_app --platforms=android
           cd obj_detect_app
 
-          flutter pub add google_mlkit_object_detection image_picker
+          flutter pub add google_mlkit_object_detection image_picker path_provider
 
-          # 1. Add ML Kit & GMS ProGuard rules so R8 does not strip native bridge classes in release builds
+          # 1. Download EfficientDet-Lite0 (INT8 with embedded 80 COCO class metadata)
+          mkdir -p assets/ml
+          curl -fL "https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/int8/1/efficientdet_lite0.tflite" \
+            -o assets/ml/efficientdet_lite0.tflite
+
+          # 2. Register asset in pubspec.yaml
+          python3 - << 'PY'
+          with open("pubspec.yaml", "r") as f:
+              content = f.read()
+          content = content.replace(
+              "uses-material-design: true",
+              "uses-material-design: true\n  assets:\n    - assets/ml/efficientdet_lite0.tflite"
+          )
+          with open("pubspec.yaml", "w") as f:
+              f.write(content)
+          PY
+
+          # 3. Add ML Kit & GMS ProGuard rules so R8 keeps native classes in release builds
           cat << 'EOF' > android/app/proguard-rules.pro
           -keep class com.google.mlkit.** { *; }
           -keep class com.google.android.gms.** { *; }
@@ -37,23 +54,50 @@ jobs:
           -dontwarn com.google.android.gms.**
           EOF
 
-          # 2. Register proguard-rules.pro in Gradle (supports both Kotlin DSL and Groovy)
-          if [ -f android/app/build.gradle.kts ]; then
-            sed -i 's/signingConfig = signingConfigs.getByName("debug")/signingConfig = signingConfigs.getByName("debug")\n            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")/' android/app/build.gradle.kts
-          elif [ -f android/app/build.gradle ]; then
-            sed -i 's/signingConfig signingConfigs.debug/signingConfig signingConfigs.debug\n            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"/' android/app/build.gradle
-          fi
+          # 4. Prevent .tflite compression & attach proguard-rules.pro in Gradle
+          python3 - << 'PY'
+          import os
 
-          # 3. Ensure CAMERA permission is declared
+          if os.path.exists("android/app/build.gradle.kts"):
+              with open("android/app/build.gradle.kts", "r") as f:
+                  g = f.read()
+              g = g.replace(
+                  'signingConfig = signingConfigs.getByName("debug")',
+                  'signingConfig = signingConfigs.getByName("debug")\n            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")'
+              )
+              g = g.replace(
+                  "android {",
+                  'android {\n    androidResources {\n        noCompress += "tflite"\n    }'
+              )
+              with open("android/app/build.gradle.kts", "w") as f:
+                  f.write(g)
+          elif os.path.exists("android/app/build.gradle"):
+              with open("android/app/build.gradle", "r") as f:
+                  g = f.read()
+              g = g.replace(
+                  "signingConfig signingConfigs.debug",
+                  'signingConfig signingConfigs.debug\n            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"'
+              )
+              g = g.replace(
+                  "android {",
+                  'android {\n    aaptOptions {\n        noCompress "tflite"\n    }'
+              )
+              with open("android/app/build.gradle", "w") as f:
+                  f.write(g)
+          PY
+
+          # 5. Declare CAMERA permission
           sed -i 's/<application/<uses-permission android:name="android.permission.CAMERA"\/>\n    <application/' android/app/src/main/AndroidManifest.xml
 
-          # 4. Write resilient UI with immediate image preview and error handling
+          # 6. Write Flutter app with LocalObjectDetectorOptions & class-colored boxes
           cat << 'EOF' > lib/main.dart
           import 'dart:io';
           import 'dart:ui' as ui;
           import 'package:flutter/material.dart';
+          import 'package:flutter/services.dart';
           import 'package:google_mlkit_object_detection/google_mlkit_object_detection.dart';
           import 'package:image_picker/image_picker.dart';
+          import 'package:path_provider/path_provider.dart';
 
           void main() => runApp(const MaterialApp(
                 debugShowCheckedModeBanner: false,
@@ -69,33 +113,65 @@ jobs:
 
           class _ObjectDetectorPageState extends State<ObjectDetectorPage> {
             final ImagePicker _picker = ImagePicker();
-            late final ObjectDetector _detector;
+            ObjectDetector? _detector;
 
             File? _imageFile;
             ui.Image? _decodedImage;
             List<DetectedObject> _objects = [];
-            String? _statusMessage;
-            bool _busy = false;
+            String _statusMessage = 'Loading 80-class detection model...';
+            bool _busy = true;
 
             @override
             void initState() {
               super.initState();
-              _detector = ObjectDetector(
-                options: ObjectDetectorOptions(
-                  mode: DetectionMode.single,
-                  classifyObjects: true,
-                  multipleObjects: true,
-                ),
-              );
+              _initDetector();
+            }
+
+            Future<void> _initDetector() async {
+              try {
+                final supportDir = await getApplicationSupportDirectory();
+                final modelFile = File('${supportDir.path}/efficientdet_lite0.tflite');
+                if (!await modelFile.exists()) {
+                  final byteData = await rootBundle.load('assets/ml/efficientdet_lite0.tflite');
+                  await modelFile.writeAsBytes(
+                    byteData.buffer.asUint8List(byteData.offsetInBytes, byteData.lengthInBytes),
+                    flush: true,
+                  );
+                }
+
+                _detector = ObjectDetector(
+                  options: LocalObjectDetectorOptions(
+                    mode: DetectionMode.single,
+                    modelPath: modelFile.path,
+                    classifyObjects: true,
+                    multipleObjects: true,
+                    confidenceThreshold: 0.4,
+                    maximumLabelsPerObject: 3,
+                  ),
+                );
+
+                if (!mounted) return;
+                setState(() {
+                  _busy = false;
+                  _statusMessage = 'Model ready. Pick an image or take a photo.';
+                });
+              } catch (e) {
+                if (!mounted) return;
+                setState(() {
+                  _busy = false;
+                  _statusMessage = 'Model init error: $e';
+                });
+              }
             }
 
             @override
             void dispose() {
-              _detector.close();
+              _detector?.close();
               super.dispose();
             }
 
             Future<void> _pickAndDetect(ImageSource source) async {
+              if (_detector == null) return;
               try {
                 final picked = await _picker.pickImage(
                   source: source,
@@ -113,18 +189,18 @@ jobs:
                   _imageFile = file;
                   _decodedImage = decoded;
                   _objects = [];
-                  _statusMessage = 'Running ML Kit detection...';
+                  _statusMessage = 'Detecting object classes...';
                   _busy = true;
                 });
 
                 final inputImage = InputImage.fromFilePath(file.path);
-                final detected = await _detector.processImage(inputImage);
+                final detected = await _detector!.processImage(inputImage);
 
                 if (!mounted) return;
                 setState(() {
                   _objects = detected;
                   _statusMessage = detected.isEmpty
-                      ? 'No objects detected in this image.'
+                      ? 'No objects detected above 40% confidence.'
                       : 'Detected ${detected.length} object(s).';
                 });
               } catch (e) {
@@ -139,10 +215,28 @@ jobs:
               }
             }
 
+            Color _colorForClass(String label) {
+              const palette = [
+                Colors.greenAccent,
+                Colors.cyanAccent,
+                Colors.amberAccent,
+                Colors.pinkAccent,
+                Colors.orangeAccent,
+                Colors.lightBlueAccent,
+                Colors.limeAccent,
+              ];
+              return palette[label.hashCode.abs() % palette.length];
+            }
+
             @override
             Widget build(BuildContext context) {
+              final detectedClasses = _objects
+                  .expand((o) => o.labels.isNotEmpty ? [o.labels.first.text] : <String>[])
+                  .toSet()
+                  .toList();
+
               return Scaffold(
-                appBar: AppBar(title: const Text('ML Kit Object Detection')),
+                appBar: AppBar(title: const Text('Object Detection (80 Classes)')),
                 body: Column(
                   children: [
                     Expanded(
@@ -159,6 +253,7 @@ jobs:
                                       _decodedImage!.width.toDouble(),
                                       _decodedImage!.height.toDouble(),
                                     ),
+                                    colorResolver: _colorForClass,
                                   ),
                                   child: Image.file(_imageFile!, fit: BoxFit.contain),
                                 ),
@@ -166,17 +261,34 @@ jobs:
                       ),
                     ),
                     if (_busy) const LinearProgressIndicator(),
-                    if (_statusMessage != null)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                        child: Text(
-                          _statusMessage!,
-                          style: TextStyle(
-                            color: _statusMessage!.startsWith('Detection error')
-                                ? Colors.red
-                                : Colors.black87,
-                            fontWeight: FontWeight.w500,
-                          ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                      child: Text(
+                        _statusMessage,
+                        style: TextStyle(
+                          color: _statusMessage.contains('error') ? Colors.red : Colors.black87,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                    if (detectedClasses.isNotEmpty)
+                      SizedBox(
+                        height: 38,
+                        child: ListView.separated(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          scrollDirection: Axis.horizontal,
+                          itemCount: detectedClasses.length,
+                          separatorBuilder: (_, __) => const SizedBox(width: 6),
+                          itemBuilder: (_, i) {
+                            final cls = detectedClasses[i];
+                            final count = _objects
+                                .where((o) => o.labels.isNotEmpty && o.labels.first.text == cls)
+                                .length;
+                            return Chip(
+                              backgroundColor: _colorForClass(cls).withValues(alpha: 0.3),
+                              label: Text('$cls ($count)'),
+                            );
+                          },
                         ),
                       ),
                     Expanded(
@@ -185,15 +297,23 @@ jobs:
                         itemCount: _objects.length,
                         itemBuilder: (_, i) {
                           final obj = _objects[i];
-                          final labels = obj.labels.isEmpty
-                              ? 'Unclassified object'
+                          final topClass = obj.labels.isNotEmpty ? obj.labels.first.text : 'unknown';
+                          final labelText = obj.labels.isEmpty
+                              ? 'Unknown object'
                               : obj.labels
                                   .map((l) => '${l.text} (${(l.confidence * 100).toStringAsFixed(1)}%)')
-                                  .join(', ');
+                                  .join(' • ');
                           return ListTile(
-                            leading: CircleAvatar(child: Text('${i + 1}')),
-                            title: Text(labels),
-                            subtitle: Text('Box: ${obj.boundingBox}'),
+                            leading: CircleAvatar(
+                              backgroundColor: _colorForClass(topClass),
+                              foregroundColor: Colors.black,
+                              child: Text('${i + 1}'),
+                            ),
+                            title: Text(labelText, style: const TextStyle(fontWeight: FontWeight.w600)),
+                            subtitle: Text(
+                              'Box: [${obj.boundingBox.left.toInt()}, ${obj.boundingBox.top.toInt()}, '
+                              '${obj.boundingBox.right.toInt()}, ${obj.boundingBox.bottom.toInt()}]',
+                            ),
                           );
                         },
                       ),
@@ -225,19 +345,28 @@ jobs:
           class _BoxPainter extends CustomPainter {
             final List<DetectedObject> objects;
             final Size imageSize;
+            final Color Function(String) colorResolver;
 
-            _BoxPainter({required this.objects, required this.imageSize});
+            _BoxPainter({
+              required this.objects,
+              required this.imageSize,
+              required this.colorResolver,
+            });
 
             @override
             void paint(Canvas canvas, Size size) {
               final scaleX = size.width / imageSize.width;
               final scaleY = size.height / imageSize.height;
-              final paint = Paint()
-                ..style = PaintingStyle.stroke
-                ..strokeWidth = 3.0
-                ..color = Colors.greenAccent;
 
               for (final obj in objects) {
+                final topLabel = obj.labels.isNotEmpty ? obj.labels.first : null;
+                final boxColor = colorResolver(topLabel?.text ?? 'unknown');
+
+                final paint = Paint()
+                  ..style = PaintingStyle.stroke
+                  ..strokeWidth = 3.0
+                  ..color = boxColor;
+
                 final rect = Rect.fromLTRB(
                   obj.boundingBox.left * scaleX,
                   obj.boundingBox.top * scaleY,
@@ -246,14 +375,13 @@ jobs:
                 );
                 canvas.drawRect(rect, paint);
 
-                if (obj.labels.isNotEmpty) {
-                  final topLabel = obj.labels.first;
+                if (topLabel != null) {
                   final tp = TextPainter(
                     text: TextSpan(
                       text: ' ${topLabel.text} ${(topLabel.confidence * 100).toInt()}% ',
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: Colors.black,
-                        backgroundColor: Colors.greenAccent,
+                        backgroundColor: boxColor,
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
                       ),
