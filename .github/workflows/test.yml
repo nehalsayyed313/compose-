@@ -21,13 +21,33 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Create Flutter App & Add Object Detection
+      - name: Create Flutter App & Configure ML Kit
         run: |
           flutter create obj_detect_app --platforms=android
           cd obj_detect_app
 
           flutter pub add google_mlkit_object_detection image_picker
 
+          # 1. Add ML Kit & GMS ProGuard rules so R8 does not strip native bridge classes in release builds
+          cat << 'EOF' > android/app/proguard-rules.pro
+          -keep class com.google.mlkit.** { *; }
+          -keep class com.google.android.gms.** { *; }
+          -keep class com.google.android.libraries.vision.** { *; }
+          -dontwarn com.google.mlkit.**
+          -dontwarn com.google.android.gms.**
+          EOF
+
+          # 2. Register proguard-rules.pro in Gradle (supports both Kotlin DSL and Groovy)
+          if [ -f android/app/build.gradle.kts ]; then
+            sed -i 's/signingConfig = signingConfigs.getByName("debug")/signingConfig = signingConfigs.getByName("debug")\n            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")/' android/app/build.gradle.kts
+          elif [ -f android/app/build.gradle ]; then
+            sed -i 's/signingConfig signingConfigs.debug/signingConfig signingConfigs.debug\n            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"/' android/app/build.gradle
+          fi
+
+          # 3. Ensure CAMERA permission is declared
+          sed -i 's/<application/<uses-permission android:name="android.permission.CAMERA"\/>\n    <application/' android/app/src/main/AndroidManifest.xml
+
+          # 4. Write resilient UI with immediate image preview and error handling
           cat << 'EOF' > lib/main.dart
           import 'dart:io';
           import 'dart:ui' as ui;
@@ -54,6 +74,7 @@ jobs:
             File? _imageFile;
             ui.Image? _decodedImage;
             List<DetectedObject> _objects = [];
+            String? _statusMessage;
             bool _busy = false;
 
             @override
@@ -75,27 +96,47 @@ jobs:
             }
 
             Future<void> _pickAndDetect(ImageSource source) async {
-              final picked = await _picker.pickImage(source: source);
-              if (picked == null) return;
+              try {
+                final picked = await _picker.pickImage(
+                  source: source,
+                  maxWidth: 1600,
+                  maxHeight: 1600,
+                );
+                if (picked == null) return;
 
-              setState(() {
-                _busy = true;
-                _objects = [];
-              });
+                final file = File(picked.path);
+                final bytes = await file.readAsBytes();
+                final decoded = await decodeImageFromList(bytes);
 
-              final file = File(picked.path);
-              final bytes = await file.readAsBytes();
-              final decoded = await decodeImageFromList(bytes);
-              final inputImage = InputImage.fromFilePath(file.path);
-              final detected = await _detector.processImage(inputImage);
+                if (!mounted) return;
+                setState(() {
+                  _imageFile = file;
+                  _decodedImage = decoded;
+                  _objects = [];
+                  _statusMessage = 'Running ML Kit detection...';
+                  _busy = true;
+                });
 
-              if (!mounted) return;
-              setState(() {
-                _imageFile = file;
-                _decodedImage = decoded;
-                _objects = detected;
-                _busy = false;
-              });
+                final inputImage = InputImage.fromFilePath(file.path);
+                final detected = await _detector.processImage(inputImage);
+
+                if (!mounted) return;
+                setState(() {
+                  _objects = detected;
+                  _statusMessage = detected.isEmpty
+                      ? 'No objects detected in this image.'
+                      : 'Detected ${detected.length} object(s).';
+                });
+              } catch (e) {
+                if (!mounted) return;
+                setState(() {
+                  _statusMessage = 'Detection error: $e';
+                });
+              } finally {
+                if (mounted) {
+                  setState(() => _busy = false);
+                }
+              }
             }
 
             @override
@@ -125,6 +166,19 @@ jobs:
                       ),
                     ),
                     if (_busy) const LinearProgressIndicator(),
+                    if (_statusMessage != null)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                        child: Text(
+                          _statusMessage!,
+                          style: TextStyle(
+                            color: _statusMessage!.startsWith('Detection error')
+                                ? Colors.red
+                                : Colors.black87,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
                     Expanded(
                       flex: 2,
                       child: ListView.builder(
@@ -132,14 +186,14 @@ jobs:
                         itemBuilder: (_, i) {
                           final obj = _objects[i];
                           final labels = obj.labels.isEmpty
-                              ? 'Unknown object'
+                              ? 'Unclassified object'
                               : obj.labels
                                   .map((l) => '${l.text} (${(l.confidence * 100).toStringAsFixed(1)}%)')
                                   .join(', ');
                           return ListTile(
                             leading: CircleAvatar(child: Text('${i + 1}')),
                             title: Text(labels),
-                            subtitle: Text('Box: ${obj.boundingBox.toString()}'),
+                            subtitle: Text('Box: ${obj.boundingBox}'),
                           );
                         },
                       ),
