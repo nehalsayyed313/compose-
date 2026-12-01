@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Flutter Object Detection APK
 
 on: workflow_dispatch
 
@@ -9,30 +9,222 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Create Expo App & Configure Small APK
-        env:
-          CI: 1
-        run: |
-          npx create-expo-app@latest mapp --yes
-          cd mapp
-          npx expo prebuild --platform android --non-interactive
-          
-          # 1. Target only arm64-v8a (modern Android phones)
-          sed -i 's/reactNativeArchitectures=.*/reactNativeArchitectures=arm64-v8a/' android/gradle.properties
-          
-          # 2. Enable R8/ProGuard minification and resource shrinking
-          sed -i 's/android.enableMinifyInReleaseBuilds=.*/android.enableMinifyInReleaseBuilds=true/' android/gradle.properties
-          sed -i 's/android.enableShrinkResourcesInReleaseBuilds=.*/android.enableShrinkResourcesInReleaseBuilds=true/' android/gradle.properties
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
 
-      - name: Build Release APK
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Create Flutter App & Add Object Detection
         run: |
-          cd mapp/android
-          chmod +x gradlew
-          ./gradlew assembleRelease
+          flutter create obj_detect_app --platforms=android
+          cd obj_detect_app
+
+          flutter pub add google_mlkit_object_detection image_picker
+
+          cat << 'EOF' > lib/main.dart
+          import 'dart:io';
+          import 'dart:ui' as ui;
+          import 'package:flutter/material.dart';
+          import 'package:google_mlkit_object_detection/google_mlkit_object_detection.dart';
+          import 'package:image_picker/image_picker.dart';
+
+          void main() => runApp(const MaterialApp(
+                debugShowCheckedModeBanner: false,
+                home: ObjectDetectorPage(),
+              ));
+
+          class ObjectDetectorPage extends StatefulWidget {
+            const ObjectDetectorPage({super.key});
+
+            @override
+            State<ObjectDetectorPage> createState() => _ObjectDetectorPageState();
+          }
+
+          class _ObjectDetectorPageState extends State<ObjectDetectorPage> {
+            final ImagePicker _picker = ImagePicker();
+            late final ObjectDetector _detector;
+
+            File? _imageFile;
+            ui.Image? _decodedImage;
+            List<DetectedObject> _objects = [];
+            bool _busy = false;
+
+            @override
+            void initState() {
+              super.initState();
+              _detector = ObjectDetector(
+                options: ObjectDetectorOptions(
+                  mode: DetectionMode.single,
+                  classifyObjects: true,
+                  multipleObjects: true,
+                ),
+              );
+            }
+
+            @override
+            void dispose() {
+              _detector.close();
+              super.dispose();
+            }
+
+            Future<void> _pickAndDetect(ImageSource source) async {
+              final picked = await _picker.pickImage(source: source);
+              if (picked == null) return;
+
+              setState(() {
+                _busy = true;
+                _objects = [];
+              });
+
+              final file = File(picked.path);
+              final bytes = await file.readAsBytes();
+              final decoded = await decodeImageFromList(bytes);
+              final inputImage = InputImage.fromFilePath(file.path);
+              final detected = await _detector.processImage(inputImage);
+
+              if (!mounted) return;
+              setState(() {
+                _imageFile = file;
+                _decodedImage = decoded;
+                _objects = detected;
+                _busy = false;
+              });
+            }
+
+            @override
+            Widget build(BuildContext context) {
+              return Scaffold(
+                appBar: AppBar(title: const Text('ML Kit Object Detection')),
+                body: Column(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: Center(
+                        child: _imageFile == null || _decodedImage == null
+                            ? const Text('Capture or select an image to detect objects')
+                            : AspectRatio(
+                                aspectRatio: _decodedImage!.width / _decodedImage!.height,
+                                child: CustomPaint(
+                                  foregroundPainter: _BoxPainter(
+                                    objects: _objects,
+                                    imageSize: Size(
+                                      _decodedImage!.width.toDouble(),
+                                      _decodedImage!.height.toDouble(),
+                                    ),
+                                  ),
+                                  child: Image.file(_imageFile!, fit: BoxFit.contain),
+                                ),
+                              ),
+                      ),
+                    ),
+                    if (_busy) const LinearProgressIndicator(),
+                    Expanded(
+                      flex: 2,
+                      child: ListView.builder(
+                        itemCount: _objects.length,
+                        itemBuilder: (_, i) {
+                          final obj = _objects[i];
+                          final labels = obj.labels.isEmpty
+                              ? 'Unknown object'
+                              : obj.labels
+                                  .map((l) => '${l.text} (${(l.confidence * 100).toStringAsFixed(1)}%)')
+                                  .join(', ');
+                          return ListTile(
+                            leading: CircleAvatar(child: Text('${i + 1}')),
+                            title: Text(labels),
+                            subtitle: Text('Box: ${obj.boundingBox.toString()}'),
+                          );
+                        },
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                        children: [
+                          ElevatedButton.icon(
+                            onPressed: _busy ? null : () => _pickAndDetect(ImageSource.camera),
+                            icon: const Icon(Icons.camera_alt),
+                            label: const Text('Camera'),
+                          ),
+                          ElevatedButton.icon(
+                            onPressed: _busy ? null : () => _pickAndDetect(ImageSource.gallery),
+                            icon: const Icon(Icons.photo_library),
+                            label: const Text('Gallery'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }
+          }
+
+          class _BoxPainter extends CustomPainter {
+            final List<DetectedObject> objects;
+            final Size imageSize;
+
+            _BoxPainter({required this.objects, required this.imageSize});
+
+            @override
+            void paint(Canvas canvas, Size size) {
+              final scaleX = size.width / imageSize.width;
+              final scaleY = size.height / imageSize.height;
+              final paint = Paint()
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = 3.0
+                ..color = Colors.greenAccent;
+
+              for (final obj in objects) {
+                final rect = Rect.fromLTRB(
+                  obj.boundingBox.left * scaleX,
+                  obj.boundingBox.top * scaleY,
+                  obj.boundingBox.right * scaleX,
+                  obj.boundingBox.bottom * scaleY,
+                );
+                canvas.drawRect(rect, paint);
+
+                if (obj.labels.isNotEmpty) {
+                  final topLabel = obj.labels.first;
+                  final tp = TextPainter(
+                    text: TextSpan(
+                      text: ' ${topLabel.text} ${(topLabel.confidence * 100).toInt()}% ',
+                      style: const TextStyle(
+                        color: Colors.black,
+                        backgroundColor: Colors.greenAccent,
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    textDirection: TextDirection.ltr,
+                  )..layout();
+                  tp.paint(canvas, Offset(rect.left, (rect.top - tp.height).clamp(0, size.height)));
+                }
+              }
+            }
+
+            @override
+            bool shouldRepaint(covariant _BoxPainter oldDelegate) =>
+                oldDelegate.objects != objects || oldDelegate.imageSize != imageSize;
+          }
+          EOF
+
+      - name: Build Release APK (arm64-v8a only)
+        run: |
+          cd obj_detect_app
+          flutter build apk --release --target-platform android-arm64
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: app-release-arm64
-          path: mapp/android/app/build/outputs/apk/release/*.apk
+          name: flutter-object-detection-arm64
+          path: obj_detect_app/build/app/outputs/flutter-apk/app-release.apk
           
