@@ -21,6 +21,9 @@ jobs:
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug
+          sudo apt update -y
+          sudo apt install fastfetch -y
+          fastfetch
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
