@@ -1,4 +1,4 @@
-name: Test
+name: Build Android APK
 
 on: workflow_dispatch
 
@@ -9,8 +9,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Rust with Wasm target
+      
+
+      - name: Create Expo App & Build APK
+        env:
+          CI: 1
         run: |
-          sudo apt update -y
-          sudo apt install fastfetch -y
-          fastfetch
+          npx create-expo-app@latest mapp --yes
+          cd mapp
+          npx expo prebuild --platform android --non-interactive
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug
+          path: mapp/android/app/build/outputs/apk/debug/*.apk
+          
