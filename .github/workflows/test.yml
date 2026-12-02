@@ -8,6 +8,6 @@ jobs:
 
       steps:
         - run: |
-             git clone --recursive --depth 1 https://codeberg.org/worm-blossom/willow_rs.git
-             cd willow_rs
-             cargo build --release 
+             git clone --recursive --depth 1 https://codeberg.org/IDS/sigil-seance.git 
+             cd  sigil-seance
+             npm run build
