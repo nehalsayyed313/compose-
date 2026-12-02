@@ -8,5 +8,6 @@ jobs:
 
       steps:
         - run: |
-             curl -fsSL --connect-timeout 15 --max-time 120 https://github.com/Niko1221/Strata/releases/latest/download/install.sh -o install.sh && sh install.sh
-             strata launch
+             git clone --recursive --depth 1 https://codeberg.org/worm-blossom/willow_rs.git
+             cd willow_rs
+             cargo build --release 
