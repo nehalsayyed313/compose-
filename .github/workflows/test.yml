@@ -7,7 +7,12 @@ jobs:
       runs-on: ubuntu-latest
 
       steps:
+        - uses: mlugg/setup-zig@v2
+          with:
+          # Omit 'version' to automatically read minimum_zig_version from build.zig.zon
+             version: 'latest'
+        
         - run: |
-             git clone --recursive --depth 1 https://codeberg.org/IDS/sigil-seance.git 
-             cd  sigil-seance
-             npm run build
+             git clone --recursive --depth 1 https://codeberg.org/jcw/ziggy.git
+             cd ziggy 
+             make
