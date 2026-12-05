@@ -13,6 +13,6 @@ jobs:
              version: 'latest'
         
         - run: |
-             git clone --recursive --depth 1 https://codeberg.org/Games-by-Mason/tracy_zig.git
-             cd tracy_zig
-             zig build
+             git clone https://codeberg.org/caelondev/iglot.git
+             cd iglot
+             zig build -Doptimize=ReleaseFast
