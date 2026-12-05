@@ -13,6 +13,6 @@ jobs:
              version: 'latest'
         
         - run: |
-             git clone --recursive --depth 1 https://codeberg.org/alichraghi/amp.git
-             cd amp
+             git clone --recursive --depth 1 https://codeberg.org/melosa11/Vyvo.git
+             cd Vyvo
              zig build
