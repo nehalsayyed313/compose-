@@ -13,6 +13,6 @@ jobs:
              version: 'latest'
         
         - run: |
-             git clone --recursive --depth 1 https://codeberg.org/heysokam/mmath.git
-             cd mmath
+             git clone --recursive --depth 1 https://codeberg.org/Fejiberglibstein/mozion.git
+             cd mozion
              zig build
