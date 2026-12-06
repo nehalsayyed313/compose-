@@ -14,4 +14,5 @@ jobs:
         
         - run: |
              git clone --recursive --depth 1 https://codeberg.org/Games-by-Mason/mr_audio_convert.git
+             cd mr_audio_convert
              zig build -Doptimize=ReleaseFast
