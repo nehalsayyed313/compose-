@@ -13,6 +13,5 @@ jobs:
              version: 'latest'
         
         - run: |
-             git clone https://codeberg.org/caelondev/iglot.git
-             cd iglot
+             git clone --recursive --depth 1 https://codeberg.org/Games-by-Mason/mr_audio_convert.git
              zig build -Doptimize=ReleaseFast
