@@ -13,7 +13,8 @@ jobs:
              version: 'latest'
         
         - run: |
-             git clone --recursive --depth 1 https://github.com/Niko1221/Strata.git
-             cd Strata 
-             chmod +x setup.sh
-             ./setup.sh
+             git clone --recursive --depth 1 https://github.com/Helldez/BigMoeOnEdge.git
+             cd BigMoeOnEdge
+             cmake -B build 
+             cd build 
+             make -j $(nproc)
