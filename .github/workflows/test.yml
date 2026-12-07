@@ -13,7 +13,7 @@ jobs:
              version: 'latest'
         
         - run: |
-             git clone --recursive --depth 1 https://codeberg.org/rail5/bashpp.git
-             cd bashpp
-             sudo apt update && sudo apt install libutfcpp-dev -y
-             make 
+             git clone --recursive --depth 1 https://github.com/Niko1221/Strata.git
+             cd Strata 
+             chmod +x setup.sh
+             ./setup.sh
