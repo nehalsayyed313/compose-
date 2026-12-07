@@ -7,14 +7,12 @@ jobs:
       runs-on: ubuntu-latest
 
       steps:
-        - uses: mlugg/setup-zig@v2
-          with:
-          # Omit 'version' to automatically read minimum_zig_version from build.zig.zon
-             version: 'latest'
+        
         
         - run: |
-             git clone --recursive --depth 1 https://github.com/Helldez/BigMoeOnEdge.git
-             cd BigMoeOnEdge
-             cmake -B build 
-             cd build 
-             make -j $(nproc)
+             git clone https://github.com/ggml-org/ggml
+             cd ggml
+
+             mkdir build && cd build
+             cmake ..
+             cmake --build . --config Release -j 8
