@@ -19,4 +19,5 @@ jobs:
         - run: |
              git clone --depth 1 https://github.com/quarkusio/quarkus.git
              cd quarkus
-             mvnw
+             chmod +x mvnw
+             ./mvnw
