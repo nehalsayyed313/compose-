@@ -17,8 +17,8 @@ jobs:
 
     
         - run: |
-             git clone --depth 1 https://github.com/quarkusio/quarkus.git
-             cd quarkus
+             git clone --depth 1 https://github.com/neo4j/neo4j.git
+             cd neo4j
              chmod +x mvnw
              MAVEN_OPTS="-Xmx4g" ./mvnw -Dquickly
              
