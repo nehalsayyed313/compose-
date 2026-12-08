@@ -10,6 +10,7 @@ jobs:
         
         
         - run: |
-             git clone --depth 1 https://github.com/sherlock-project/sherlock.git
-             cd sherlock
-             pip install .
+             git clone --depth 1 https://github.com/MorpheApp/morphe-patches.git
+             cd morphe-patches
+             chmod +x gradlew 
+             ./gradlew build 
