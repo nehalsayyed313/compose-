@@ -17,7 +17,7 @@ jobs:
 
     
         - run: |
-             git clone --depth 1 https://github.com/termux/termux-api.git
-             cd termux-api
+             git clone --depth 1 https://github.com/Sketchware-Pro/Sketchware-Pro.git
+             cd Sketchware-Pro
              chmod +x gradlew 
              ./gradlew assembleDebug --no-daemon 
