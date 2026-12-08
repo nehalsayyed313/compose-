@@ -10,8 +10,6 @@ jobs:
         
         
         - run: |
-             git clone https://github.com/valkey-io/valkey.git
-             cd valkey
-             mkdir build && cd build
-             cmake ..
-             cmake --build . --config Release -j 8
+             git clone --depth 1 https://github.com/sherlock-project/sherlock.git
+             cd sherlock
+             pip install .
