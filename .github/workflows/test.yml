@@ -10,7 +10,7 @@ jobs:
         
         
         - run: |
-             git clone --depth 1 https://github.com/MorpheApp/morphe-patches.git
-             cd morphe-patches
+             git clone --depth 1 https://github.com/LiteLDev/LeviLauncher-Android.git
+             cd LeviLauncher-Android
              chmod +x gradlew 
-             ./gradlew build 
+             ./gradlew assembleDebug --no-daemon 
