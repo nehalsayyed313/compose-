@@ -19,5 +19,4 @@ jobs:
         - run: |
              git clone --depth 1 https://github.com/quarkusio/quarkus.git
              cd quarkus
-             chmod +x gradlew 
-             ./gradlew assembleDebug --no-daemon 
+             mvnw
