@@ -20,4 +20,5 @@ jobs:
              git clone --depth 1 https://github.com/quarkusio/quarkus.git
              cd quarkus
              chmod +x mvnw
-             ./mvnw
+             MAVEN_OPTS="-Xmx4g" ./mvnw -Dquickly
+             
