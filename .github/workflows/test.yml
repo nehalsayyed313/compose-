@@ -17,6 +17,8 @@ jobs:
 
     
         - run: |
-             git clone --depth 1 https://github.com/neo4j/neo4j.git
-             cd neo4j
-             mvn clean package 
+             git clone --depth 1 https://github.com/ClickHouse/ClickHouse.git
+             cd ClickHouse
+             cmake -B build 
+             cd build 
+             make 
