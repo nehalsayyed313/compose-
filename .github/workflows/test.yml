@@ -24,8 +24,7 @@ jobs:
     
         - run: |
              sudo apt-get update && sudo apt-get install -y ccache
-             git clone --depth 1 --recursive https://github.com/ClickHouse/ClickHouse.git
-             cd ClickHouse
-             cmake -B build 
-             cd build 
-             make 
+             git clone --depth 1 --recursive https://github.com/straker/kontra.git
+             cd kontra
+             npm install 
+             npm run build
